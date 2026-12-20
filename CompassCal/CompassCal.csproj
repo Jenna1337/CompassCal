@@ -24,8 +24,6 @@
     <!-- Bundle the .NET runtime so the user doesn't need to install .NET -->
     <SelfContained>true</SelfContained>
 
-    <PublishTrimmed>true</PublishTrimmed>
-    <TrimMode>full</TrimMode>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
@@ -34,6 +32,10 @@
     <Compile Remove="publish\**" />
     <EmbeddedResource Remove="publish\**" />
     <None Remove="publish\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Playwright" Version="1.66.1" />
   </ItemGroup>
 
   <ItemGroup>

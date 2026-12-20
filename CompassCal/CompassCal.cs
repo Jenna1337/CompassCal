@@ -4,13 +4,15 @@ using System.Globalization;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
+using System.Threading;
+using System.Threading.Tasks;
 
 namespace CompassCal
 {
     internal class CompassCal
     {
         private static string SettingsFilePath = "CompassCal.ini";
-        static void Main(string[] prog_args)
+        static async Task Main(string[] prog_args)
         {
             Console.WriteLine($"{nameof(CompassCal)} web server starting...");
 
@@ -50,6 +52,8 @@ namespace CompassCal
             }
             IniTools.WriteSettingsFile(SettingsFilePath, settings);
 
+            int status = await WebScraper.Initialize(settings.Username, settings.Password);
+
             Console.WriteLine("Initializing server...");
             var server = new SimpleWebServer(settings);
 
@@ -69,6 +73,7 @@ namespace CompassCal
 
             GetLocalIPAddresses();
 
+            Thread.Sleep(-1);
             //TODO keep alive, periodically checking upstream for updates
 
             server.Dispose();
