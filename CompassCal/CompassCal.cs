@@ -37,7 +37,17 @@ namespace CompassCal
             }
 
             Console.WriteLine($"Loading settings from {SettingsFilePath}");
-            var settings = IniTools.ReadSettingsFile(SettingsFilePath, new WebServerSettings());
+            var settings = IniTools.ReadSettingsFile(SettingsFilePath, new WebCalSettings());
+            while (string.IsNullOrEmpty(settings.Username))
+            {
+                Console.Write("enter username: ");
+                settings.Username = Console.ReadLine();
+            }
+            while (string.IsNullOrEmpty(settings.Password))
+            {
+                Console.Write("enter password: ");
+                settings.Password = Console.ReadLine();
+            }
             IniTools.WriteSettingsFile(SettingsFilePath, settings);
 
             Console.WriteLine("Initializing server...");

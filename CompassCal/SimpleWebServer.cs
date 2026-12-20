@@ -99,7 +99,7 @@ namespace CompassCal
         public readonly IPFilter AllowList;
         public readonly IPFilter BlockList;
 
-        public SimpleWebServer(WebServerSettings settings)
+        public SimpleWebServer(WebCalSettings settings)
         {
             this.listenPort = settings.ListenPort;
             this.overduetimeout = settings.OverdueTimeout;
@@ -175,6 +175,10 @@ namespace CompassCal
                         }
                     }).Start();
                 }
+            }
+            catch (SocketException ex) when (ex.SocketErrorCode == SocketError.Interrupted && disposing)
+            {
+                // Expected when _listener.Stop() or _listener.Close() is called during shutdown
             }
             catch (Exception e) { FatalException = e; }
         }

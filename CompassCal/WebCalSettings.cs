@@ -3,11 +3,19 @@ using System.ComponentModel;
 
 namespace CompassCal
 {
-    /// <summary>
-    /// The class that contains the settings for <see cref="SimpleWebServer"/>
-    /// </summary>
-    internal class WebServerSettings
+    internal class WebCalSettings
     {
+        /// <summary>
+        /// Username
+        /// </summary>
+        [Description("Username")]
+        public string Username = "";
+        /// <summary>
+        /// Password
+        /// </summary>
+        [Description("Password")]
+        public string Password = "";
+
         /// <summary>
         /// The port to listen on
         /// </summary>
