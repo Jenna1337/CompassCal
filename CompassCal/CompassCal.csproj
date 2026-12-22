@@ -38,6 +38,10 @@
     <PackageReference Include="Microsoft.Playwright" Version="1.66.1" />
   </ItemGroup>
 
+  <PropertyGroup>
+    <NoWarn>$(NoWarn);SYSLIB1045</NoWarn>
+  </PropertyGroup>
+
   <ItemGroup>
     <TrimmerRootAssembly Include="$(AssemblyName)" />
   </ItemGroup>
