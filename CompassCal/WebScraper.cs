@@ -17,54 +17,45 @@ namespace CompassCal
         private static readonly Regex addressRegex = new(@"\b[A-Z]{2} \d{3,}");
         private static readonly Regex phoneRegex = new(@"(?<!\w)(?:\+?1[ .-]{0,3})?\(?\d{3}\)?[ .-]{0,3}\d{3}[ .-]{0,3}\d{4}\b");
 
-        public static async Task<int> Initialize(string username, string password)
-        {
-            Console.WriteLine("Checking for shifts...");
-            /*CookieContainer cookieContainer = new CookieContainer();
-            using HttpClientHandler handler = new HttpClientHandler
-            {
-                CookieContainer = cookieContainer,
-                UseCookies = true
-            };
-            using HttpClient client = new HttpClient(handler);
-            var formData = new Dictionary<string, string>
-            {
-                { "successRedirectAction", "mobileEmpStartupPage" },
-                {"portalUIType",    "2"},
-                {"fromPage",    ""},
-                {"portal",  "EMPLOYEE"},
-                {"username",    username},
-                {"password",   password},
-                {"viewportWidth",   "1883"},
-            };
-            using var content = new FormUrlEncodedContent(formData);
-            HttpResponseMessage response = await client.PostAsync("https://compassmobile.dollartree.com/pwm/action/employeeLogin", content);
-            if (response.IsSuccessStatusCode)
-            {
-                response = await client.GetAsync("https://compassmobile.dollartree.com/pwm/action/mobileShowShiftList");
-                var shifts = response.Content.ReadAsStringAsync();
-                response = await client.GetAsync("https://compassmobile.dollartree.com/pwm/action/mobileLogout");
-            }
-            return 0;*/
+        private static IPlaywright playwright;
+        private static IBrowser browser;
 
+        public static async Task<int> Initialize()
+        {
+            Console.WriteLine("Initializing...");
             EnsurePlaywrightPermissions();
 
             // Downloads Chromium into the user's local OS cache if missing (instant no-op on subsequent runs)
-            var exitCode = Microsoft.Playwright.Program.Main(["install", "chromium"]);
+            var exitCode = Microsoft.Playwright.Program.Main(["install", "chromium", "--with-deps"]);
             if (exitCode != 0)
             {
                 Console.Error.WriteLine($"Playwright browser install failed with exit code {exitCode}");
                 return exitCode;
             }
 
-            using var playwright = await Playwright.CreateAsync();
-            await using var browser = await playwright.Chromium.LaunchAsync(new()
+            playwright = await Playwright.CreateAsync();
+            browser = await playwright.Chromium.LaunchAsync(new()
             {
                 Headless = true,
             });
 
-            var page = await browser.NewPageAsync();
+            return 0;
+        }
+        public static async Task DisposeAsync()
+        {
+            if (browser is not null) await browser.DisposeAsync();
+            playwright?.Dispose();
 
+            browser = null;
+            playwright = null;
+        }
+        public static async Task<Calendar> ScrapeSchedule(string username, string password)
+        {
+            if (browser is null) throw new InvalidOperationException("Call Initialize first.");
+
+            await using var page = await browser.NewPageAsync();
+
+            Console.WriteLine("Checking for shifts...");
             await page.GotoAsync("https://compassmobile.dollartree.com");
             await page.Locator("input:is([name='username' i], [placeholder='Username' i], #idUNField)").FillAsync(username);
             await page.Locator("input:is([name='password' i], [placeholder='Password' i], #idPWField)").FillAsync(password);
@@ -89,9 +80,9 @@ namespace CompassCal
                 await page.WaitForLoadStateAsync(LoadState.NetworkIdle);
             }
 
+            Calendar calendarEvents = new Calendar();
             foreach (var url in allUrls)
             {
-                Console.WriteLine(url);
                 try
                 {
                     var id = Regex.Match(url, @"\d+").Value;
@@ -118,6 +109,7 @@ namespace CompassCal
                             return cells.map(cell => cell.textContent?.trim() ?? '');
                         })
                     ");
+                    List<string> tasks = [];
                     foreach (var rowCells in rowCellRowsArray)
                     {
                         if (rowCells.Length < 2)
@@ -136,25 +128,34 @@ namespace CompassCal
                         }
                         else
                         {
-                            //TODO get tasks?
+                            tasks.Add(rowCells[0] + "    " + rowCells[1]);
                         }
                     }
                     var address = await page.GetByText(addressRegex).First.InnerTextAsync();
                     var phone = await page.GetByText(phoneRegex).First.InnerTextAsync();
-                    Console.WriteLine(date);
-
-                    //TODO structure this stuff
+                    DateTime dtstamp = DateTime.UtcNow;
+                    string uid = $"{id}@compassmobile.dollartree.com";
+                    int Sequence = 0;
+                    string Summary = "Work at Dollar Tree";
+                    string Description = "Store Phone: " + phone;
+                    if (tasks.Count > 0)
+                    {
+                        Description += "\n\nTasks:\n" + string.Join('\n', tasks);
+                    }
+                    // structure this stuff
+                    calendarEvents.Add(new(dtstamp, uid, date, TimeWindow.Start, TimeWindow.End.Value, Sequence, Summary, Description, address));
                 }
                 catch (Exception e)
                 {
                     Console.Error.WriteLine(e);
                 }
             }
-            Console.WriteLine(await page.TitleAsync());
-
             await page.GotoAsync("https://compassmobile.dollartree.com/pwm/action/mobileLogout");
-            return 0;
+
+            return calendarEvents;
         }
+
+
         public static DateOnly ParseUpcomingDate(string monthDayInput)
         {
             DateOnly today = DateOnly.FromDateTime(DateTime.Today);

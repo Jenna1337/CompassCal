@@ -1,10 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Net;
 using System.Net.NetworkInformation;
-using System.Threading;
 using System.Threading.Tasks;
 
 namespace CompassCal
@@ -12,6 +12,15 @@ namespace CompassCal
     internal class CompassCal
     {
         private static string SettingsFilePath = "CompassCal.ini";
+        private static string calFName = "calDump.json";
+        private static readonly TimeSpan CAL_CACHE_DURATION = TimeSpan.FromHours(1);
+        private static readonly TimeSpan CAL_ERROR_RETRY_DELAY = TimeSpan.FromMinutes(15);
+        private static DateTime? _lastErrorTimeUtc;
+        private static Func<Calendar> _getCalendar;
+        public static Func<Calendar> GetCalendar => _getCalendar;
+        private static object _calCacheLock = new();
+        public static volatile Exception LastError;
+        public static DateTime? LastUpdated => File.Exists(calFName) ? File.GetLastWriteTime(calFName) : null;
         static async Task Main(string[] prog_args)
         {
             Console.WriteLine($"{nameof(CompassCal)} web server starting...");
@@ -32,6 +41,9 @@ namespace CompassCal
                 case "--settings-file":
                     SettingsFilePath = queue.Dequeue();
                     break;
+                case "--cal-cachefile":
+                    calFName = queue.Dequeue();
+                    break;
                 default:
                     Console.WriteLine($"Invalid switch - \"{val}\"");
                     break;
@@ -51,32 +63,91 @@ namespace CompassCal
                 settings.Password = Console.ReadLine();
             }
             IniTools.WriteSettingsFile(SettingsFilePath, settings);
-
-            int status = await WebScraper.Initialize(settings.Username, settings.Password);
-
-            Console.WriteLine("Initializing server...");
-            var server = new SimpleWebServer(settings);
-
-            //Wait for the server netcode to finish initializing
-            while (server.LocalEndPoint == null && server.FatalException == null)
+            SimpleWebServer server = null;
+            try
             {
-                System.Threading.Thread.Sleep(1);
+                int status = await WebScraper.Initialize();
+                // check status
+                if (status != 0)
+                {
+                    Console.Error.WriteLine($"WebScraper failed to initialize (exit code {status}). Exiting...");
+                    return;
+                }
+
+                _getCalendar = () =>
+                {
+                    lock (_calCacheLock)
+                    {
+                        bool isCacheFresh = File.Exists(calFName) && (DateTime.UtcNow - File.GetLastWriteTimeUtc(calFName)) < CAL_CACHE_DURATION;
+
+                        bool isErrorCooldownActive = _lastErrorTimeUtc is DateTime errTime && (DateTime.UtcNow - errTime) < CAL_ERROR_RETRY_DELAY;
+
+                        if (isCacheFresh || (isErrorCooldownActive && File.Exists(calFName)))
+                        {
+                            return Calendar.LoadFromJson(calFName);
+                        }
+                        if (isErrorCooldownActive && LastError is Exception prevErr)
+                        {
+                            // No cache file exists yet; rethrow the recent error
+                            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(prevErr).Throw();
+                        }
+
+
+                        try
+                        {
+                            var myCalendar = WebScraper.ScrapeSchedule(settings.Username, settings.Password).GetAwaiter().GetResult();
+                            myCalendar.DumpToJson(calFName);
+                            LastError = null;
+                            _lastErrorTimeUtc = null;
+                            return myCalendar;
+                        }
+                        catch (Exception e)
+                        {
+                            Console.Error.WriteLine(e);
+                            LastError = e;
+                            _lastErrorTimeUtc = DateTime.UtcNow;
+
+                            if (!File.Exists(calFName))
+                                throw;
+                            return Calendar.LoadFromJson(calFName);
+                        }
+                    }
+                };
+
+                Console.WriteLine("Initializing server...");
+                server = new SimpleWebServer(settings);
+
+                //Wait for the server netcode to finish initializing
+                while (server.LocalEndPoint == null && server.FatalException == null)
+                {
+                    System.Threading.Thread.Sleep(1);
+                }
+                if (server.FatalException != null)
+                {
+                    Console.WriteLine(server.ErrorMessage);
+                    Console.WriteLine(server.FatalException);
+                }
+
+                //Note: the following line can fail due to race conditions, since the listening thread might not be initialized yet; this is the reason of the above sleep
+                Console.WriteLine("Listening on port " + ((System.Net.IPEndPoint)server.LocalEndPoint).Port);
+
+                GetLocalIPAddresses();
+
+                // keep alive until Ctrl+C so the finally block still runs on exit:
+                var exitTcs = new TaskCompletionSource();
+                Console.CancelKeyPress += (_, e) =>
+                {
+                    e.Cancel = true;
+                    Console.WriteLine("\nShutting down...");
+                    exitTcs.TrySetResult();
+                };
+                await exitTcs.Task;
             }
-            if (server.FatalException != null)
+            finally
             {
-                Console.WriteLine(server.ErrorMessage);
-                Console.WriteLine(server.FatalException);
+                server?.Dispose();
+                await WebScraper.DisposeAsync();
             }
-
-            //Note: the following line can fail due to race conditions, since the listening thread might not be initialized yet; this is the reason of the above sleep
-            Console.WriteLine("Listening on port " + ((System.Net.IPEndPoint)server.LocalEndPoint).Port);
-
-            GetLocalIPAddresses();
-
-            Thread.Sleep(-1);
-            //TODO keep alive, periodically checking upstream for updates
-
-            server.Dispose();
         }
 
         private class IPAddressComparer : IComparer<IPAddress>

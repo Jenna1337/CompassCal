@@ -355,40 +355,68 @@ namespace CompassCal
             if (uriProviders == null)
             {
                 uriProviders = new Dictionary<string, UriResource>(){
-                    {"favicon.ico", new UriResource("image/png", (_)=>"") },
-                    {"calendar.ics", new UriResource("text/calendar", (loopback)=>{
-                        //TODO get the data from a class that I haven't coded yet
-                        return "";
+                    {"favicon.ico", new UriResource("image/png", static (_)=>"") },
+                    {"calendar.ics", new UriResource("text/calendar; charset=utf-8", static (loopback)=>{
+                        return CompassCal.GetCalendar().ToString();
                     }) },
                 };
             }
             string body;
             string contentType;
-            if (uriProviders.TryGetValue(uri, out var provider))
+            try
             {
-                body = provider.Generator(isLoopback);
-                contentType = provider.ContentType;
+                if (uriProviders.TryGetValue(uri, out var provider))
+                {
+                    body = provider.Generator(isLoopback);
+                    contentType = provider.ContentType;
+                }
+                else
+                {
+                    _ = CompassCal.GetCalendar();
+                    string lastUpdatedHtml = CompassCal.LastUpdated is DateTime updated
+                        ? $"<p>Last Updated: <time datetime=\"{updated:o}\">{updated:yyyy-MM-dd 'at' HH:mm}</time></p>"
+                        : "";
+                    var lastError = CompassCal.LastError;
+                    string errorHtml = lastError is not null
+                        ? "<h2>Last Scrape Error</h2><pre>" + WebUtility.HtmlEncode(lastError.ToString()) + "</pre>"
+                        : "<p>Status: OK</p>";
+
+                    body = $"<!DOCTYPE html>{CRLF}<html lang=\"en\">" +
+                    $"<head>" +
+                    $"<meta name=\"generator\" content=\"CompassCal via https://github.com\" />" +
+                    $"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />" +
+                    $"<meta name=\"color-scheme\" content=\"dark light\" />" +
+                    $"<title>{title}</title>" +
+                    $"<style>" +
+                    #region webinterface_style
+                    $@"" +
+                    #endregion webinterface_style
+                    $"</style>" +
+                    $"</head>" +
+                    $"<body>" +
+                    $"<h1>{title}</h1>" +
+                    $"<p><a href=\"/calendar.ics\">calendar.ics</a></p>" +
+                    lastUpdatedHtml +
+                    errorHtml +
+                    $"</body>" +
+                    $"</html>";
+                    contentType = "text/html; charset=utf-8";
+                }
             }
-            else
+            catch (Exception ex)
             {
+                statusText = "500 Internal Server Error";
                 body = $"<!DOCTYPE html>{CRLF}<html lang=\"en\">" +
                 $"<head>" +
-                $"<meta name=\"generator\" content=\"CompassCal via https://github.com/Jenna1337/CompassCal\" />" +
-                $"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\" />" +
                 $"<meta name=\"color-scheme\" content=\"dark light\" />" +
-                $"<title>{title}</title>" +
-                $"<style>" +
-                #region webinterface_style
-                $@"
-                " +
-                #endregion webinterface_style
-                $"</style>" +
+                $"<title>500 - {title}</title>" +
                 $"</head>" +
                 $"<body>" +
-                $"TODO show some data here" +
+                $"<h1>500 Internal Server Error</h1>" +
+                $"<pre>{WebUtility.HtmlEncode(ex.ToString())}</pre>" +
                 $"</body>" +
                 $"</html>";
-                contentType = "text/html";
+                contentType = "text/html; charset=utf-8";
             }
             if (!includeHttpHeaders)
             {
