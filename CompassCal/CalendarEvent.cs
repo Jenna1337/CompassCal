@@ -132,7 +132,7 @@ namespace CompassCal
         {
             return dt.ToUniversalTime().ToString(UtcFormat, CultureInfo.InvariantCulture);
         }
-        private static string EscapeText(string? value)
+        private static string EscapeText(string value)
         {
             if (string.IsNullOrEmpty(value)) return string.Empty;
 
