@@ -20,8 +20,8 @@
     @echo Building %buildConfig% %serverExeName% for %targetframework% on %%R
     @dotnet publish "%dirserve%%serverExeName%.csproj" -c %buildConfig% -f %targetframework% -r %%R -p:AssemblyName=%serverExeName%-%%R -o "%pubserve%\%%R"
     @IF /I [%1]==[/zip] @(
-        @echo Packing %%R into %packedpath%\%serverExeName%-%%R.zip ...
-        @powershell -command "Compress-Archive -Path '%pubserve%\%%R\*' -DestinationPath '%packedpath%\%serverExeName%-%%R.zip' -Force"
+        @echo Packing %%R into %packedpath%\%serverExeName%-%%R.tar.gz ...
+        @tar -czf "%packedpath%\%serverExeName%-%%R.tar.gz" -C "%pubserve%\%%R" .
     )
     @echo.
 )
