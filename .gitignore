@@ -56,3 +56,5 @@ nunit-*.xml
 .vs/
 publish/
 /PackedRelease/
+CompassCal.ini
+calDump.json
